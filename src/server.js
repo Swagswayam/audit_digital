@@ -8,10 +8,19 @@ const { createApp } = require('./app');
  */
 const app = createApp();
 
+/**
+ * 0.0.0.0 and :: mean "bind every interface". Neither is a browsable address -
+ * pasting http://0.0.0.0:3000 into a browser fails with ERR_ADDRESS_INVALID -
+ * so print something the reader can actually click.
+ */
+function browsableHost(host) {
+  return host === '0.0.0.0' || host === '::' || host === '' ? 'localhost' : host;
+}
+
 const server = app.listen(config.port, config.host, () => {
-  console.log(
-    `Page Pulse v${config.version} listening on http://${config.host}:${config.port} (${config.env})`
-  );
+  const url = `http://${browsableHost(config.host)}:${config.port}`;
+  console.log(`Page Pulse v${config.version} started in ${config.env} mode.`);
+  console.log(`Open ${url} in your browser. Press Ctrl+C to stop.`);
 });
 
 // Slightly above typical proxy keep-alive so we do not race the load balancer.
