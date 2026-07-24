@@ -32,7 +32,7 @@ npm start          # http://localhost:3000
 ```
 
 ```bash
-npm test           # 65 tests, no network required
+npm test           # 77 tests, no network required
 npm run dev        # restart on file change
 ```
 
@@ -198,6 +198,70 @@ an exception.
 
 ---
 
+## Three design decisions
+
+### 1. Redirects are followed by hand, not by `fetch`
+
+`fetch` will follow redirects for you with `redirect: 'follow'` — one word, no
+loop to write. This code sets `redirect: 'manual'` and walks the chain itself,
+which is perhaps forty lines more.
+
+The reason is that the SSRF check has to run on **every hop**. With automatic
+following, the runtime resolves and connects to each intermediate URL without
+ever consulting my guard, so only the very first hostname is validated.
+`http://totally-innocent.com` returning `302 Location: http://10.0.0.5/admin`
+would sail straight through, and the report would hand the caller the contents
+of an internal service. The guard would still be there, still passing its
+tests, and still worthless.
+
+Doing it manually also produces the redirect chain the report exposes, and
+gives somewhere natural to catch loops and non-http `Location` headers. The
+cost is real — more code, and a `for` loop that has to get its own timeout
+budget arithmetic right — but "the security control only covers the first
+request" is not a trade I'd make.
+
+### 2. Fetching and parsing are separate modules, one of them pure
+
+`lib/fetchPage.js` does all the I/O and owns every way the network can fail.
+`lib/analyze.js` takes HTML plus response metadata and returns a report; it
+opens no sockets, reads no clock it isn't given, and has no branches that
+depend on the environment.
+
+The alternative — a single `audit(url)` that fetches and parses in one pass —
+is fewer files and reads more directly. I rejected it because it makes the
+parsing logic untestable without an HTTP layer. Every assertion about word
+counts and alt text would have needed a mock server or an intercepted
+`fetch`, and mocks of HTTP are exactly the kind of test fixture that drifts
+away from what servers actually do.
+
+With the split, the parsing tests are plain function calls over string
+literals — fast, deterministic, and readable — while the transport tests point
+the real app at a real socket that misbehaves on purpose. Each layer is tested
+by the technique that suits it. The seam has been useful beyond testing too:
+the truncation path exists because `analyze` neither knows nor cares whether
+it was handed a whole document or the first 5 MB of one.
+
+### 3. A 404 is data, not an error
+
+Auditing a page that returns 404, 500 or 403 is a legitimate thing to want —
+arguably more useful than auditing a page you already know is healthy. So any
+response that returns HTML is parsed and reported with its status code, and
+the status check simply fails inside the report. Only transport-level
+problems — DNS, TLS, timeouts, refused connections — produce a non-200 from
+this API.
+
+The tidy-looking alternative is to mirror the target's status: audit a 404 and
+get a 404 back. It reads well in a table and it is wrong, because it conflates
+two different questions. `404` from `/api/audit` would then mean either "the
+audited page is missing" or "you called an endpoint that doesn't exist", and a
+client could not tell which without inspecting the body — at which point the
+status code has stopped carrying information. The envelope answers "did the
+audit run?" and `data.http.status` answers "what did the page say?". Keeping
+those two facts in separate fields is what lets the frontend render a red
+`404 Not Found` tile without any special-casing.
+
+---
+
 ## Layout
 
 ```
@@ -212,7 +276,7 @@ src/
   lib/analyze.js         pure HTML -> report (no I/O, trivially testable)
   middleware/            rate limiter, error handler, async wrapper
 public/                  frontend: one HTML file, one stylesheet, one script
-test/                    65 tests across four files
+test/                    77 tests across five files
 ```
 
 The split that matters is `fetchPage` (all the I/O and all the ways it can go
@@ -228,18 +292,26 @@ tested against a real socket.
 npm test
 ```
 
-65 tests, no network access needed, no test dependencies:
+77 tests, no network access needed, no test dependencies:
 
+- **`analyze.test.js`** — the parsing logic, grouped as one happy path plus
+  the failure cases that matter: malformed markup (unclosed tags, tags closed
+  out of order, an unclosed `<title>` that swallows the document, upper-case
+  attributes), empty and content-free input, and pages that failed to load
+  (404, 500, truncated bodies). Plus word counting across non-Latin scripts
+  and scoring invariants.
 - **`url.test.js`** — normalisation and every rejection path.
 - **`net.test.js`** — address classification across IPv4, IPv6, IPv4-mapped
   IPv6 and the metadata endpoint.
-- **`analyze.test.js`** — report fields, alt-text classification, link
-  classification, empty pages, malformed markup, scoring.
 - **`api.test.js`** — the real Express app auditing a deliberately badly
   behaved local origin server: stalls, redirect loops, non-HTML responses,
   mid-response socket resets, oversized bodies, missing `Location` headers.
 - **`ssrf.test.js`** — the guard exercised through the public API with default
   configuration, in its own process so it cannot inherit relaxed settings.
+
+The split matters: parsing is tested as pure function calls over string
+literals, transport is tested against a real socket that misbehaves on
+purpose. Neither is mocked, because a mock of HTTP is a fixture that drifts.
 
 ---
 
@@ -301,14 +373,55 @@ Anywhere else: it is a plain Node process with two dependencies and no state.
 
 ---
 
-## Known limits
+## What I would change with another day
 
-- The rate limiter is per-process and in-memory, which is correct for a single
-  free-tier instance and wrong the moment there are two. Swapping it for a
-  Redis-backed store is the one change needed to scale horizontally.
-- Pages are fetched, not rendered. A client-side-only site will report the
-  contents of its shell, which is what a crawler sees too.
-- The score is a heuristic, not an SEO verdict.
+### The SSRF guard has a time-of-check/time-of-use hole
+
+This is the one that actually bothers me. `assertPublicHost()` resolves the
+hostname and inspects every address it gets back — and then hands the
+**hostname**, not the vetted address, to `fetch`. So the name is resolved a
+second time, by a different resolver, microseconds later.
+
+A hostile DNS server with a zero-second TTL can answer the first lookup with a
+public address and the second with `169.254.169.254`. That is classic DNS
+rebinding, and my guard would sign off on the request before the socket ever
+opened. Every test in `ssrf.test.js` passes, because they all point at hosts
+whose answers are stable.
+
+The fix is to stop resolving twice: keep the address from the check and connect
+to *that*, via an undici `Agent` with a custom `lookup` that returns the
+already-validated IP, with the original `Host` header preserved so virtual
+hosting and TLS SNI still work. It is maybe thirty lines and one more test —
+a hostname whose resolver flips between calls. I left it because the current
+guard closes the common case and I would rather ship an honest description of
+the gap than a silent one.
+
+### `analyze.js` is doing two jobs
+
+It extracts facts from the DOM *and* it decides what those facts are worth.
+`buildChecks()` and the `CHECK_WEIGHTS` table sit in the same module as the
+alt-text counting, so the scoring rubric cannot be changed, versioned or
+swapped without editing the parser.
+
+I would split it into `extract(html, meta)` returning pure observations and
+`score(report, rubric)` taking the rubric as data. That would let the weights
+live in a JSON file, let a caller ask for the raw facts without a verdict, and
+make the "is 60 characters really the title limit?" argument a config change
+instead of a code change. Right now those two concerns are welded together
+because the report shape fell out of the API design rather than the other way
+round.
+
+### Smaller things
+
+- The rate limiter is per-process and in-memory: correct for one free-tier
+  instance, wrong the moment there are two. It needs a shared store.
+- Pages are fetched, not rendered, so a client-side-only site reports the
+  contents of its shell. That is what a crawler sees too, which makes it
+  defensible — but it should be stated in the UI, not just here.
+- The score is a heuristic. The weights are my judgement, not anything
+  empirical, and the README is currently the only place that admits it.
+- `analyze()` re-runs `$('img')` twice in `extractImages`, once for the loop
+  and once for the total. Harmless at this size, sloppy at any other.
 
 ---
 
