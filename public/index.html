@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Page Pulse - instant URL audit</title>
+    <meta
+      name="description"
+      content="Page Pulse audits any public web page and reports its HTTP status, response time, title, meta description, headings, image alt text and word count."
+    />
+    <!-- Relative, not absolute: the page then styles correctly even when it is
+         opened straight off disk rather than served by the app. -->
+    <link rel="stylesheet" href="styles.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='26' font-size='26'%3E%E2%9A%A1%3C/text%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <div class="page">
+      <header class="masthead">
+        <h1 class="masthead__title">Page&nbsp;Pulse</h1>
+        <p class="masthead__tagline">
+          Paste any public URL. Get its status, speed and on-page health in one pass.
+        </p>
+      </header>
+
+      <main>
+        <form id="audit-form" class="search" novalidate>
+          <label class="visually-hidden" for="url-input">URL to audit</label>
+          <input
+            id="url-input"
+            class="search__input"
+            type="text"
+            name="url"
+            placeholder="example.com"
+            autocomplete="url"
+            autocapitalize="off"
+            spellcheck="false"
+            required
+          />
+          <button id="submit-button" class="search__button" type="submit">Audit</button>
+        </form>
+
+        <p class="search__hint">
+          Try
+          <button class="linkish" type="button" data-example="https://developer.mozilla.org">
+            developer.mozilla.org
+          </button>
+          or
+          <button class="linkish" type="button" data-example="https://example.com">
+            example.com
+          </button>
+        </p>
+
+        <section id="status" class="status" role="status" aria-live="polite" hidden></section>
+
+        <section id="report" class="report" hidden>
+          <div class="summary">
+            <div class="score">
+              <svg class="score__ring" viewBox="0 0 120 120" aria-hidden="true">
+                <circle class="score__track" cx="60" cy="60" r="52" />
+                <circle id="score-arc" class="score__arc" cx="60" cy="60" r="52" />
+              </svg>
+              <div class="score__value">
+                <strong id="score-number">--</strong>
+                <span>/ 100</span>
+              </div>
+            </div>
+
+            <div class="summary__meta">
+              <a id="final-url" class="summary__url" href="#" rel="noopener noreferrer nofollow" target="_blank"></a>
+              <p id="page-title" class="summary__title"></p>
+              <p id="redirect-note" class="summary__redirect" hidden></p>
+            </div>
+          </div>
+
+          <ul class="metrics" id="metrics"></ul>
+
+          <h2 class="section-heading">Checks</h2>
+          <ul class="checks" id="checks"></ul>
+
+          <div class="details">
+            <h2 class="section-heading">Details</h2>
+            <dl class="details__list" id="details"></dl>
+          </div>
+
+          <div class="samples" id="samples" hidden>
+            <h2 class="section-heading">Images missing alt text</h2>
+            <ul class="samples__list" id="samples-list"></ul>
+          </div>
+
+          <details class="raw">
+            <summary>Raw JSON response</summary>
+            <pre id="raw-json" class="raw__body"></pre>
+          </details>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <p class="footer__credit">
+          <a href="https://digitalheroesco.com" target="_blank" rel="noopener noreferrer"
+            >Built for Digital Heroes Training Task</a
+          >
+        </p>
+        <p class="footer__api">
+          API: <code>GET /api/audit?url=example.com</code>
+        </p>
+      </footer>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>

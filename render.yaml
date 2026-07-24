@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: page-pulse
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: FETCH_TIMEOUT_MS
+        value: "10000"
+      - key: MAX_RESPONSE_BYTES
+        value: "5242880"
+      - key: RATE_LIMIT_MAX
+        value: "30"
