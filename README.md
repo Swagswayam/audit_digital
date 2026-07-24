@@ -5,7 +5,15 @@ the page and reports HTTP status, response time, title, meta description, H1
 count, images missing alt text and an approximate word count — plus a weighted
 health score and a per-check breakdown.
 
-**Live demo:** _add your deployed URL here_
+**Live demo:** <https://page-pulse-kaev.onrender.com>
+
+```bash
+curl 'https://page-pulse-kaev.onrender.com/api/audit?url=example.com'
+```
+
+> Hosted on Render's free tier, which sleeps after ~15 minutes idle. The first
+> request after a nap takes 30-50 seconds to wake the instance; everything
+> after that is immediate.
 
 Built for Digital Heroes Training Task — <https://digitalheroesco.com>
 
